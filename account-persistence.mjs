@@ -369,6 +369,7 @@ function registerAccountPersistence(application, options = {}) {
   const { db, config } = store;
   const authLimiter = options.authLimiter || ((req, res, next) => next());
   const syncLimiter = options.syncLimiter || ((req, res, next) => next());
+  const sessionLimiter = options.sessionLimiter || syncLimiter;
 
   const findUserByEmail = db.prepare("SELECT * FROM users WHERE email = ?");
   const findUserById = db.prepare("SELECT id, email, created_at FROM users WHERE id = ?");
@@ -750,7 +751,7 @@ function registerAccountPersistence(application, options = {}) {
     };
   }
 
-  application.get("/api/account/status", (req, res) => {
+  application.get("/api/account/status", sessionLimiter, (req, res) => {
     const auth = authenticated(req);
     res.json({
       status: "READY",
@@ -811,7 +812,7 @@ function registerAccountPersistence(application, options = {}) {
     res.json({ user: publicUser(row) });
   });
 
-  application.post("/api/account/logout", (req, res) => {
+  application.post("/api/account/logout", sessionLimiter, (req, res) => {
     if (!requireSameOrigin(req, res)) return;
     const token = cookieMap(req.headers.cookie)[SESSION_COOKIE];
     if (token) deleteSession.run(tokenHash(token));

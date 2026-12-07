@@ -182,6 +182,13 @@ const limitExport = createFixedWindowLimiter({
   message: "Wait a few minutes before creating another large export."
 });
 
+const limitAppPages = createFixedWindowLimiter({
+  max: 600,
+  windowMs: 15 * 60 * 1000,
+  error: "Too many page requests",
+  message: "Wait a moment and try again."
+});
+
 function accountQuota(feature) {
   return function publisherForgeAccountQuota(req, res, next) {
     const quota = app.locals.publisherForgeQuota;
@@ -1228,9 +1235,8 @@ function remixCaptions(plan, duration, count) {
   ].join("\n")).join("\n");
 }
 
-function subtitleBurnFilter(captionPath) {
-  return "subtitles=" + captionPath.replace(/:/g, "\\:") +
-    ":force_style='FontName=DejaVu Sans,FontSize=20," +
+function subtitleBurnFilter() {
+  return "subtitles=segment-captions.srt:force_style='FontName=DejaVu Sans,FontSize=20," +
     "PrimaryColour=&H00FFFFFF,OutlineColour=&HAA000000," +
     "BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=105'";
 }
@@ -1267,11 +1273,12 @@ function postingCopy(plan, sources) {
   ].filter((item) => item !== "").join("\n\n");
 }
 
-function runFfmpeg(args, timeoutMs = 240000) {
+function runFfmpeg(args, timeoutMs = 240000, cwd) {
   const binary = ffmpegPath || process.env.FFMPEG_PATH || "ffmpeg";
 
   return new Promise((resolve, reject) => {
-    const child = spawn(binary, args, { stdio: ["ignore", "ignore", "pipe"] });
+    const executable = /[\\/]/.test(binary) ? path.resolve(binary) : binary;
+    const child = spawn(executable, args, { cwd, stdio: ["ignore", "ignore", "pipe"] });
     let stderr = "";
     let settled = false;
     const finish = (error) => {
@@ -1368,6 +1375,7 @@ async function renderViralRemix(
   tempDirectory,
   narrationProvider = generateNarration
 ) {
+  const renderDirectory = path.resolve(tempDirectory);
   const sceneDuration = duration / sources.length;
   const orderedPlan = {
     ...plan,
@@ -1378,23 +1386,18 @@ async function renderViralRemix(
       ) || plan.scenes[index % Math.max(1, plan.scenes.length)] || {};
     })
   };
-  const segmentPaths = [];
+  const segmentFilenames = [];
+  const segmentCaptionPath = path.join(renderDirectory, "segment-captions.srt");
 
   for (let index = 0; index < sources.length; index += 1) {
     const source = sources[index];
     const extension = path.extname(new URL(source.mediaUrl).pathname) || ".webm";
     const inputPath = path.join(
-      tempDirectory,
+      renderDirectory,
       "source-" + String(index + 1).padStart(2, "0") + extension
     );
-    const outputPath = path.join(
-      tempDirectory,
-      "segment-" + String(index + 1).padStart(2, "0") + ".mp4"
-    );
-    const segmentCaptionPath = path.join(
-      tempDirectory,
-      "segment-" + String(index + 1).padStart(2, "0") + ".srt"
-    );
+    const segmentFilename = "segment-" + String(index + 1).padStart(2, "0") + ".mp4";
+    const outputPath = path.join(renderDirectory, segmentFilename);
     const available = Math.max(0, Number(source.durationSeconds) - sceneDuration);
     const offset = available > 1 ? Math.min(available, index * 4.25) : 0;
     const scene = orderedPlan.scenes[index] || {};
@@ -1421,24 +1424,22 @@ async function renderViralRemix(
       "-vf",
       "scale=720:1280:force_original_aspect_ratio=increase," +
         "crop=720:1280,setsar=1,fps=24," +
-        subtitleBurnFilter(segmentCaptionPath),
+        subtitleBurnFilter(),
       "-c:v", "libx264",
       "-preset", "veryfast",
       "-crf", "25",
       "-pix_fmt", "yuv420p",
       outputPath
-    ]);
-    segmentPaths.push(outputPath);
+    ], undefined, renderDirectory);
+    segmentFilenames.push(segmentFilename);
   }
 
-  const concatPath = path.join(tempDirectory, "segments.txt");
-  const baseVideoPath = path.join(tempDirectory, "base.mp4");
-  const captionPath = path.join(tempDirectory, "captions.srt");
-  const narrationPath = path.join(tempDirectory, "narration.mp3");
-  const finalPath = path.join(tempDirectory, "viral-remix.mp4");
-  const concatText = segmentPaths.map((item) =>
-    "file '" + item.replace(/'/g, "'\\''") + "'"
-  ).join("\n");
+  const concatPath = path.join(renderDirectory, "segments.txt");
+  const baseVideoPath = path.join(renderDirectory, "base.mp4");
+  const captionPath = path.join(renderDirectory, "captions.srt");
+  const narrationPath = path.join(renderDirectory, "narration.mp3");
+  const finalPath = path.join(renderDirectory, "viral-remix.mp4");
+  const concatText = segmentFilenames.map((filename) => "file " + filename).join("\n");
   const captions = remixCaptions(orderedPlan, duration, sources.length);
 
   await fs.writeFile(concatPath, concatText, "utf8");
@@ -1446,7 +1447,7 @@ async function renderViralRemix(
   await narrationProvider(plan, narrationPath);
   await runFfmpeg([
     "-hide_banner", "-loglevel", "error", "-y",
-    "-f", "concat", "-safe", "0", "-i", concatPath,
+    "-f", "concat", "-safe", "1", "-i", concatPath,
     "-c", "copy", baseVideoPath
   ]);
 
@@ -3184,7 +3185,7 @@ function getSources(response) {
   return [...found.values()].slice(0, 10);
 }
 
-app.get(["/", "/index.html"], (req, res) => {
+app.get(["/", "/index.html"], limitAppPages, (req, res) => {
   res.set("Cache-Control", "no-store");
   res.sendFile(INDEX_PATH);
 });
@@ -4755,6 +4756,7 @@ export {
   app,
   buildReleaseQa,
   createFixedWindowLimiter,
+  limitAppPages,
   findReusableVideos,
   inlineScriptSources,
   reusableSearchTerms,
