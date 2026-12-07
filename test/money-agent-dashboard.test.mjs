@@ -23,6 +23,7 @@ test("money agent dashboard is served with optimized settings controls", async (
   const html = await response.text();
 
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("ratelimit-limit"), "600");
   assert.match(html, /Orchestrator Agent/);
   assert.match(html, /Opportunity Agent/);
   assert.match(html, /Pinterest Agent/);
@@ -41,6 +42,7 @@ test("money agent browser script is served as JavaScript", async () => {
   const source = await response.text();
 
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("ratelimit-limit"), "600");
   assert.match(response.headers.get("content-type") || "", /javascript/);
   assert.match(source, /publisherForge\.moneyAgentSettings\.v2/);
   assert.match(source, /\/api\/opportunity-scan/);

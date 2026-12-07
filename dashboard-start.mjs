@@ -1,5 +1,5 @@
 import "./start.mjs";
-import { app, createFixedWindowLimiter } from "./server.js";
+import { app, createFixedWindowLimiter, limitAppPages } from "./server.js";
 import { registerAccountPersistence } from "./account-persistence.mjs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -33,6 +33,12 @@ const accountSyncLimiter = createFixedWindowLimiter({
   error: "Too many account sync requests",
   message: "Wait a moment and try again."
 });
+const accountSessionLimiter = createFixedWindowLimiter({
+  max: 120,
+  windowMs: 15 * 60 * 1000,
+  error: "Too many account session requests",
+  message: "Wait a moment and try again."
+});
 const launchEventLimiter = createFixedWindowLimiter({
   max: 120,
   windowMs: 15 * 60 * 1000,
@@ -42,7 +48,8 @@ const launchEventLimiter = createFixedWindowLimiter({
 
 registerAccountPersistence(app, {
   authLimiter: accountAuthLimiter,
-  syncLimiter: accountSyncLimiter
+  syncLimiter: accountSyncLimiter,
+  sessionLimiter: accountSessionLimiter
 });
 
 function launchField(value, max = 80) {
@@ -54,18 +61,18 @@ function launchField(value, max = 80) {
 
 function registerMoneyDashboard(application = app) {
   for (const filename of ["trend-history.js", "trend-evidence.mjs"]) {
-    application.get("/" + filename, (req, res) => {
+    application.get("/" + filename, limitAppPages, (req, res) => {
       res.set({ "Cache-Control": "no-store", "Content-Type": "text/javascript; charset=utf-8" });
       res.sendFile(path.join(__dirname, filename));
     });
   }
 
-  application.get(["/launch", "/launch.html"], (req, res) => {
+  application.get(["/launch", "/launch.html"], limitAppPages, (req, res) => {
     res.set("Cache-Control", "no-store");
     res.sendFile(path.join(__dirname, "launch.html"));
   });
 
-  application.get("/launch.js", (req, res) => {
+  application.get("/launch.js", limitAppPages, (req, res) => {
     res.set({
       "Cache-Control": "no-store",
       "Content-Type": "text/javascript; charset=utf-8"
@@ -95,12 +102,12 @@ function registerMoneyDashboard(application = app) {
     res.status(204).end();
   });
 
-  application.get(["/money-agents", "/money-agents.html"], (req, res) => {
+  application.get(["/money-agents", "/money-agents.html"], limitAppPages, (req, res) => {
     res.set("Cache-Control", "no-store");
     res.sendFile(path.join(__dirname, "money-agents.html"));
   });
 
-  application.get("/money-agents.js", (req, res) => {
+  application.get("/money-agents.js", limitAppPages, (req, res) => {
     res.set({
       "Cache-Control": "no-store",
       "Content-Type": "text/javascript; charset=utf-8"
@@ -108,12 +115,12 @@ function registerMoneyDashboard(application = app) {
     res.sendFile(path.join(__dirname, "money-agents.js"));
   });
 
-  application.get(["/command-center", "/command-center.html"], (req, res) => {
+  application.get(["/command-center", "/command-center.html"], limitAppPages, (req, res) => {
     res.set("Cache-Control", "no-store");
     res.sendFile(path.join(__dirname, "command-center.html"));
   });
 
-  application.get("/command-center.js", (req, res) => {
+  application.get("/command-center.js", limitAppPages, (req, res) => {
     res.set({
       "Cache-Control": "no-store",
       "Content-Type": "text/javascript; charset=utf-8"
@@ -121,12 +128,12 @@ function registerMoneyDashboard(application = app) {
     res.sendFile(path.join(__dirname, "command-center.js"));
   });
 
-  application.get(["/account", "/account.html"], (req, res) => {
+  application.get(["/account", "/account.html"], limitAppPages, (req, res) => {
     res.set("Cache-Control", "no-store");
     res.sendFile(path.join(__dirname, "account.html"));
   });
 
-  application.get("/account.js", (req, res) => {
+  application.get("/account.js", limitAppPages, (req, res) => {
     res.set({
       "Cache-Control": "no-store",
       "Content-Type": "text/javascript; charset=utf-8"
@@ -134,7 +141,7 @@ function registerMoneyDashboard(application = app) {
     res.sendFile(path.join(__dirname, "account.js"));
   });
 
-  application.get("/account-sync.js", (req, res) => {
+  application.get("/account-sync.js", limitAppPages, (req, res) => {
     res.set({
       "Cache-Control": "no-store",
       "Content-Type": "text/javascript; charset=utf-8"
@@ -142,7 +149,7 @@ function registerMoneyDashboard(application = app) {
     res.sendFile(path.join(__dirname, "account-sync.js"));
   });
 
-  application.get("/account-badge.js", (req, res) => {
+  application.get("/account-badge.js", limitAppPages, (req, res) => {
     res.set({
       "Cache-Control": "no-store",
       "Content-Type": "text/javascript; charset=utf-8"
@@ -150,7 +157,7 @@ function registerMoneyDashboard(application = app) {
     res.sendFile(path.join(__dirname, "account-badge.js"));
   });
 
-  application.get(["/admin/growth", "/growth-dashboard.html"], (req, res) => {
+  application.get(["/admin/growth", "/growth-dashboard.html"], limitAppPages, (req, res) => {
     if (!application.locals.publisherForgeGrowth?.isAdmin(req)) {
       return res.redirect(302, "/account");
     }
@@ -158,7 +165,7 @@ function registerMoneyDashboard(application = app) {
     res.sendFile(path.join(__dirname, "growth-dashboard.html"));
   });
 
-  application.get("/growth-dashboard.js", (req, res) => {
+  application.get("/growth-dashboard.js", limitAppPages, (req, res) => {
     if (!application.locals.publisherForgeGrowth?.isAdmin(req)) {
       return res.status(403).end();
     }
